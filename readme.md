@@ -2,6 +2,8 @@
 
 プレイヤーがゲームサーバを動的に作成・管理できる Minecraft サーバーネットワーク。Velocity プロキシ + Ktor 製 Manager API + Paper サーバ群を docker-compose で統合し、Web ダッシュボードでプレイヤーが自分の統計やサーバを管理できる。
 
+<img width="1799" height="951" alt="image" src="https://github.com/user-attachments/assets/582fea53-e3c5-48d5-a001-f88d1111010a" />
+
 ## 主な機能
 
 - **動的サーバ作成** — プレイヤーが `/dango create` で自分専用の Minecraft サーバを Docker コンテナとして起動
