@@ -1,0 +1,20 @@
+name: DangoPaper
+version: 1.0.0
+main: com.dango.paper.DangoPaperPlugin
+api-version: '1.21'
+description: 動的Minecraftサーバー向けゲームプレイイベント収集・ショップ機能プラグイン
+authors:
+  - aida0710
+commands:
+  shop:
+    description: Open the server shop
+    usage: /shop
+  dango-gui:
+    description: Open the Dango Hosting menu
+    usage: /dango-gui
+  tutorial:
+    description: チュートリアルメッセージを表示
+    usage: /tutorial [category]
+  dangocode:
+    description: Redeem a bonus code
+    usage: /dangocode <code>

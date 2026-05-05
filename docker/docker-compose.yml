@@ -1,0 +1,227 @@
+name: dango
+
+services:
+  builder:
+    image: gradle:8-jdk21-alpine
+    container_name: dango-builder
+    working_dir: /project
+    volumes:
+      - ../:/project
+      - gradle-cache:/home/gradle/.gradle
+    command: ./gradlew :manager:shadowJar :velocity-plugin:jar :paper-plugin:jar
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: dango-postgres
+    environment:
+      POSTGRES_DB: ${DANGO_POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${DANGO_POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - dango-internal
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${DANGO_POSTGRES_DB}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  manager:
+    image: eclipse-temurin:21-jre-alpine
+    container_name: dango-manager
+    working_dir: /app
+    command: [ "java", "-jar", "/app/dango-manager-all.jar" ]
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DANGO_POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${DANGO_POSTGRES_PASSWORD}
+      DOCKER_HOST: unix:///var/run/docker.sock
+      DOCKER_NETWORK: dango_dango-net
+      SERVER_DATA_DIR: "${PWD}/server-data"
+      VELOCITY_SECRET: ${VELOCITY_SECRET}
+      PATCHES_HOST_DIR: "${PWD}/patches"
+      PAPER_PLUGIN_JAR: "${PWD}/../paper-plugin/build/libs/dango-paper-plugin-1.0.0.jar"
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      MINECRAFT_OPS: "${OPS}"
+      WORLDEDIT_JAR: "${PWD}/plugins/worldedit-bukkit-7.4.0.jar"
+      JWT_SECRET: ${DANGO_JWT_SECRET}
+      SERVER_DATA_LOCAL_DIR: /server-data
+      LOCAL_DATA_DIR: /data/servers
+      ARCHIVE_DIR: /data/archives
+    volumes:
+      - ../manager/build/libs/dango-manager-all.jar:/app/dango-manager-all.jar:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./server-data:/server-data:ro
+      - ./server-data:/data/servers
+      - ./server-data/archives:/data/archives
+    ports:
+      - "3015:8080"
+    depends_on:
+      builder:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    networks:
+      - dango-net
+      - dango-internal
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  velocity:
+    image: itzg/mc-proxy:java21
+    container_name: dango-velocity
+    environment:
+      TYPE: VELOCITY
+      VELOCITY_VERSION: LATEST
+      MEMORY: 512M
+      MANAGER_URL: http://manager:8080/api
+      DOCKER_MODE: "true"
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      MINECRAFT_OPS: "${OPS}"
+    entrypoint: >
+      /bin/sh -c "
+      echo '${VELOCITY_SECRET}' > /server/forwarding.secret &&
+      exec /__cacert_entrypoint.sh /usr/bin/run-bungeecord.sh
+      "
+    ports:
+      - "25565:25577"
+    volumes:
+      - velocity-data:/server
+      - ./velocity/velocity.toml:/server/velocity.toml
+      - ../velocity-plugin/build/libs/dango-velocity-plugin-1.0.0.jar:/server/plugins/dango-velocity-plugin-1.0.0.jar
+    depends_on:
+      builder:
+        condition: service_completed_successfully
+      lobby:
+        condition: service_started
+      master:
+        condition: service_started
+      manager:
+        condition: service_started
+    networks:
+      - dango-net
+    restart: unless-stopped
+
+  lobby:
+    image: itzg/minecraft-server:java25
+    container_name: dango-lobby
+    stop_grace_period: 60s
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        rm -rf /data/world &&
+        cp -r /lobby-world-source /data/world &&
+        mkdir -p /data/plugins/.paper-remapped /data/config &&
+        echo 'proxies:' > /data/config/paper-global.yml &&
+        echo '  velocity:' >> /data/config/paper-global.yml &&
+        echo '    enabled: true' >> /data/config/paper-global.yml &&
+        echo '    online-mode: true' >> /data/config/paper-global.yml &&
+        echo "    secret: $$CFG_VELOCITY_SECRET" >> /data/config/paper-global.yml &&
+        chown -R 1000:1000 /data/world /data/config /data/plugins/.paper-remapped &&
+        exec /start
+    environment:
+      EULA: "TRUE"
+      TYPE: PURPUR
+      VERSION: LATEST
+      MEMORY: 1G
+      MAX_PLAYERS: 100
+      MOTD: "Lobby"
+      ONLINE_MODE: "FALSE"
+      MODE: adventure
+      FORCE_GAMEMODE: "TRUE"
+      OPS: ${OPS}
+      WHITELIST: ${WHITELIST}
+      ENFORCE_WHITELIST: "${ENFORCE_WHITELIST}"
+      DIFFICULTY: peaceful
+      SERVER_PORT: "25565"
+      CFG_VELOCITY_SECRET: ${VELOCITY_SECRET}
+      MANAGER_URL: http://manager:8080/api
+      SERVER_NAME: lobby
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+    volumes:
+      - lobby-data:/data
+      - ../world/lobby:/lobby-world-source:ro
+      - ../paper-plugin/build/libs/dango-paper-plugin-1.0.0.jar:/data/plugins/dango-paper.jar:ro
+    depends_on:
+      builder:
+        condition: service_completed_successfully
+    networks:
+      - dango-net
+    restart: unless-stopped
+
+  master:
+    image: itzg/minecraft-server:java25
+    container_name: dango-master
+    stop_grace_period: 60s
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /data/plugins/.paper-remapped /data/config &&
+        echo 'proxies:' > /data/config/paper-global.yml &&
+        echo '  velocity:' >> /data/config/paper-global.yml &&
+        echo '    enabled: true' >> /data/config/paper-global.yml &&
+        echo '    online-mode: true' >> /data/config/paper-global.yml &&
+        echo "    secret: $$CFG_VELOCITY_SECRET" >> /data/config/paper-global.yml &&
+        chown -R 1000:1000 /data/config /data/plugins/.paper-remapped &&
+        exec /start
+    environment:
+      EULA: "TRUE"
+      TYPE: PURPUR
+      VERSION: LATEST
+      MEMORY: 6G
+      MAX_PLAYERS: 20
+      MOTD: "Master Server"
+      ONLINE_MODE: "FALSE"
+      DIFFICULTY: normal
+      SERVER_PORT: "25565"
+      CFG_VELOCITY_SECRET: ${VELOCITY_SECRET}
+      OPS: ${OPS}
+      MANAGER_URL: http://manager:8080/api
+      SERVER_NAME: master
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+    volumes:
+      - master-data:/data
+      - ../paper-plugin/build/libs/dango-paper-plugin-1.0.0.jar:/data/plugins/dango-paper.jar:ro
+    depends_on:
+      builder:
+        condition: service_completed_successfully
+    networks:
+      - dango-net
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../
+      dockerfile: web/Dockerfile
+    container_name: dango-web
+    ports:
+      - "3016:80"
+    depends_on:
+      manager:
+        condition: service_started
+    networks:
+      - dango-net
+    restart: unless-stopped
+
+networks:
+  dango-net:
+    driver: bridge
+  dango-internal:
+    driver: bridge
+    internal: true
+
+volumes:
+  gradle-cache:
+  postgres-data:
+  velocity-data:
+  lobby-data:
+  master-data:

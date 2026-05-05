@@ -1,0 +1,25 @@
+config-version = "2.7"
+bind = "0.0.0.0:25577"
+motd = "<aqua>Dango Hosting</aqua>"
+show-max-players = 100
+online-mode = true
+player-info-forwarding-mode = "modern"
+
+[servers]
+lobby = "lobby:25565"
+master = "master:25565"
+
+try = ["lobby"]
+
+[forced-hosts]
+
+[advanced]
+compression-threshold = 256
+compression-level = -1
+login-ratelimit = 3000
+connection-timeout = 5000
+read-timeout = 30000
+
+[query]
+enabled = false
+port = 25577

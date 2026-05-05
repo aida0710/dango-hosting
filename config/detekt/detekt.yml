@@ -1,0 +1,28 @@
+complexity:
+  LongMethod:
+    allowedLines: 80
+  CyclomaticComplexMethod:
+    allowedComplexity: 20
+  TooManyFunctions:
+    active: false
+  LargeClass:
+    allowedLines: 500
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    maxLineLength: 120
+  WildcardImport:
+    active: false
+  ReturnCount:
+    max: 5
+    excludeGuardClauses: true
+
+naming:
+  FunctionNaming:
+    excludes: [ "**/test/**" ]
